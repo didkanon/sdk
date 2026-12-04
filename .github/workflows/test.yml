@@ -1,0 +1,47 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: sdk
+      # src/core/contracts.ts imports typechain types from a sibling contracts checkout.
+      - uses: actions/checkout@v4
+        with:
+          repository: didkanon/contracts
+          ref: main
+          path: contracts
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            sdk/package-lock.json
+            contracts/package-lock.json
+      - run: npm ci
+        working-directory: contracts
+      - run: npx hardhat compile
+        working-directory: contracts
+      - run: npm ci
+        working-directory: sdk
+      - run: npm run typecheck
+        working-directory: sdk
+      - run: npm run build
+        working-directory: sdk
+      # Prover and chain tests skip without the circuit build and KANON_V2_DEPLOYMENT. See the README for running them.
+      - run: npm test
+        working-directory: sdk

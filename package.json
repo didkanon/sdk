@@ -98,6 +98,16 @@
         "default": "./dist/zk/index.cjs"
       }
     },
+    "./v2": {
+      "import": {
+        "types": "./dist/v2/index.d.ts",
+        "default": "./dist/v2/index.js"
+      },
+      "require": {
+        "types": "./dist/v2/index.d.cts",
+        "default": "./dist/v2/index.cjs"
+      }
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -110,7 +120,9 @@
   "scripts": {
     "build": "tsup",
     "clean": "rimraf ./dist",
-    "test": "echo \"no SDK tests yet — run the contract test suite\" && exit 0",
+    "test": "vitest run",
+    "sync:v2-abis": "node scripts/sync-v2-abis.mjs",
+    "setup:v2-local": "node --experimental-strip-types test/v2/setup-local.ts",
     "typecheck": "tsc --noEmit",
     "prepublishOnly": "npm run build",
     "prepack": "npmvc attest --registry https://npmvc.com"
@@ -129,9 +141,11 @@
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
+    "circomlibjs": "0.1.7",
     "ethers": "^6.13.4",
     "tsup": "^8.3.5",
-    "typescript": "^5.7.2"
+    "typescript": "^5.7.2",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=18"

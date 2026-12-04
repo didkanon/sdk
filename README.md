@@ -39,3 +39,64 @@ npm test          # currently a no-op; the contracts tests cover the on-chain la
 ## License
 
 Apache-2.0. See `LICENSE`.
+
+## v2 client
+
+`@ajna-inc/kanon-sdk/v2` talks to the Kanon v2 contracts (one Besu chain, many VDRs). It follows `contracts/docs/v2/CLIENT-SPEC.md`.
+
+```ts
+import { KanonV2Client, isKanonReadError } from "@ajna-inc/kanon-sdk/v2";
+
+const client = await KanonV2Client.connect({
+  chainId: 1947,
+  rpcUrls: ["https://rpc-a.example", "https://rpc-b.example"],
+  resolverRegistryAddress: "0x...",
+  vdr: "wyedu",
+  signer, // optional, reads need no key
+});
+
+const did = await client.resolveDid("did:kanon:wyedu:org:<uuid>");
+if (isKanonReadError(did)) console.log(did.error); // invalidDid | notFound | internalError
+```
+
+Reads return the object or `{ error, message }`. Writes throw `KanonV2Error` whose `code` is the contract custom error in camelCase (`notOrgMember`, `grantNotApproved`, ...) or a client code (`issuerMismatch`, `governedSchema`, `vdrInactive`, `chainIdMismatch`, `rpcUnavailable`, `nonceConflict`). `nonceConflict` means another process wrote with the same key at the same time, and the write is safe to retry. Writes from one key are serialized inside the process.
+
+Every call tries `rpcUrls` in order. A url that had a network error, or whose head is more than 30 s old, goes to the back for 30 s. A view call the node answers with a JSON-RPC error that is not a revert counts as a network error, and with a single url it is retried once. A read given a head from `getLatestBlock` (the VER-001 and VER-002 reads take one) runs at that block on the url that served it, with no failover. `rpcUrls` must be `https`, or `http` to a loopback host unless `allowInsecureRpc`, and errors show only scheme, host and port of a url.
+
+`transferAdmin` only offers the admin role. The new admin calls `acceptAdmin`, and the old one can withdraw with `cancelAdminTransfer`.
+
+`getOrgCapabilities(orgDid)` reads the org's `canRegisterDid`, `canCreateOwnSchemas` and `canIssue` flags, all false for an org that does not exist.
+
+`listGovernedSchemas(fromBlock, toBlock)` is the governed schema list VDR governance publishes for verifiers (GOV-017, VER-009). It pages `SchemaRegistered` events of the governance org, like `findLeafInserted`, and returns the schemas that are `APPROVED` or `ARCHIVED` on chain now, each with its `status`. Verifiers accept both, since an `ARCHIVED` schema stays trusted for credentials already issued (VER-001). Issuers pick only `APPROVED` ones for new cred defs, because the contract refuses a cred def on any other schema status.
+
+DIDs start `PENDING` and VDR governance approves them (`setDidStatus`). There is no `deactivateDid`, only governance changes DID status. `registerDid` returns the status the DID landed in.
+
+### Revocation (KNR-2)
+
+`contracts/docs/v2/REVOCATION.md` is the spec. There are no `CL_ACCUM` rev reg defs, status lists or tails files.
+
+- Issuer: `registerCredentialDefinition({ ..., revocable: true })` gives the cred def its `revRegId`. `issuerLeaf` builds the leaf from the issued `encoded` values and the request `entropy`, `KanonRevocationIssuer` queues inserts and chunks revokes.
+- Holder: `createHolderCommitment` (entropy `kanon:hc1:<hex64>`), `findLeafIndex`, `syncCredential`, `createNonRevocationPresentation` with a `KanonProver` (`SnarkjsKanonProver` in Node). `syncCredential` throws `staleHead` when the RPC head is more than 30 s old.
+- Verifier: VER-001 reads `getLatestBlock` once, refuses it with `headLagFailure` when it is more than 30 s old, then checks `getCredDefAuthorization(id, head)` and `schemaBindingFailures(client, pairs, head)` (the presented `schema_id` must be the cred def's schema on chain). `verifyNonRevocationPresentation` (VER-002) takes that head as `{ head }` and returns `{ ok }` or a `kanon_rev_*` reason. On `ROOT_NOT_ACCEPTED` it waits up to 6 s for a newer head and checks again there. With a `head`, that retry runs only when `authorizeAt` is given: it gets the newer head, returns the VER-001 failures there, and any failure is reason `ver001`, so both checks decide at one block on one url (VER-004). It refuses any `did:kanon:` id that is not a canonical `CLAIM_DEF` id with `kanon_rev_unbindable`.
+
+`KanonV2Client` implements the reader and writer interfaces these take.
+
+ABIs live in `src/v2/abi` and are generated from compiled contracts:
+
+```bash
+npm run sync:v2-abis -- ../contracts   # after npx hardhat compile in ../contracts
+```
+
+### Tests
+
+`npm test` runs the unit tests and the KNR-2 vectors. The prover tests read the dev zkey and wasm from `../contracts/build/circom/v2` (run `contracts/circom/v2/build.sh` first) and skip without them. The integration and KNR-2 e2e tests run too when `KANON_V2_DEPLOYMENT` is set.
+
+```bash
+# starts a hardhat node, runs scripts/v2/deploy-local.ts, prints the env to export
+npm run setup:v2-local -- --contracts ../contracts --port 8545
+export KANON_V2_DEPLOYMENT=../contracts/deployments/v2/31337.json
+export KANON_V2_RPC_URL=http://127.0.0.1:8545
+npm test
+```
+
+`--demo-orgs` also registers two orgs through VDR governance (admins are hardhat accounts 5 and 6) and writes `deployments/v2/31337.orgs.json`. `--no-node` reuses a running node. For a port other than 8545 the contracts `hardhat.config.ts` needs `localhost: { url: process.env.KANON_LOCAL_RPC_URL }`. The governance helpers in `test/v2/governance.ts` can be reused to drive VDR proposals on a local node.
