@@ -13,7 +13,7 @@ import {
   MerkleStateRegistry__factory,
   Halo2VerifierRegistry__factory,
   KanonAddressBook__factory,
-} from "../../../typechain-types";
+} from "../../../contracts/typechain-types";
 import { KanonDeployment } from "./types";
 import { loadDeployment } from "./deployment";
 
