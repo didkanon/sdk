@@ -80,8 +80,8 @@ export function attributeFelts(slots: readonly string[], encodedByName: Readonly
 
 export type AnonCredsPredicateType = ">=" | ">" | "<=" | "<";
 
-export function mapPredicate(pType: string, pValue: number | bigint | string): { op: number; thr: bigint } {
-  if (typeof pValue === "number" ? !Number.isSafeInteger(pValue) : typeof pValue === "string" && !I32_RE.test(pValue)) {
+export function mapPredicate(pType: string, pValue: number): { op: number; thr: bigint } {
+  if (!Number.isSafeInteger(pValue)) {
     throw new KanonRevocationError("unbindable", `predicate value ${String(pValue)} is not an integer`);
   }
   const t = BigInt(pValue);
@@ -158,7 +158,7 @@ export function credDefFelt(issuerOrgId: string, credDefId: string): bigint {
 export interface AnonCredsPredicate {
   name: string;
   p_type: string;
-  p_value: number | string;
+  p_value: number;
 }
 
 export interface RevealedValue {

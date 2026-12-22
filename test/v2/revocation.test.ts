@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { sha256 } from "ethers";
 import { fileURLToPath } from "node:url";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   type AnonCredsProofRequestLike,
@@ -221,6 +221,7 @@ describe("KNR-2 encoding against the vectors", () => {
     }
     expect(() => mapPredicate("!=", 1)).toThrow(expect.objectContaining({ code: "unbindable" }));
     expect(() => mapPredicate(">=", 1.5)).toThrow(expect.objectContaining({ code: "unbindable" }));
+    expect(() => mapPredicate(">=", "300" as unknown as number)).toThrow(expect.objectContaining({ code: "unbindable" }));
   });
 
   it("builds the holder commitment, entropy and the issuer leaf", () => {
@@ -962,6 +963,38 @@ describe("VER-002 reason mapping", () => {
     expect(stuck.blockTags).toEqual([100]);
   });
 
+  it("F7: checks at one newer head only, even when a later one would accept the root", async () => {
+    const reader = new LaggingReader(
+      [
+        { number: 100, timestamp: 1_000 },
+        { number: 101, timestamp: 1_005 },
+        { number: 102, timestamp: 1_010 },
+      ],
+      { 100: "ROOT_NOT_ACCEPTED", 101: "ROOT_NOT_ACCEPTED", 102: "OK" },
+    );
+    expect(await lagging(reader)).toMatchObject({ ok: false, reason: "kanon_rev_stale" });
+    expect(reader.blockTags).toEqual([100, 101]);
+  });
+
+  it("F7: a failed head read while waiting counts as no newer head yet", async () => {
+    const failing = (failures: number, first: VerifyResultName): LaggingReader => {
+      const reader = new LaggingReader([{ number: 101, timestamp: 1_005 }], { 100: first, 101: "OK" });
+      const read = reader.getLatestBlock.bind(reader);
+      reader.getLatestBlock = async () => {
+        if (failures-- > 0) throw new KanonV2Error("rpcUnavailable", "down");
+        return read();
+      };
+      return reader;
+    };
+    const options: Ver002Options = { head: { number: 100, timestamp: 1_000 }, authorizeAt: async () => [] };
+    expect(await lagging(failing(1, "ROOT_NOT_ACCEPTED"), 2_000, options)).toEqual({ ok: true, checked: [CRED_DEF_ID] });
+    expect(await lagging(failing(Infinity, "ROOT_NOT_ACCEPTED"), 300, options)).toMatchObject({ ok: false, reason: "kanon_rev_stale" });
+    expect(await lagging(failing(Infinity, "INVALID_AS_OF"), 300, options, vectors.datedPresentation)).toMatchObject({
+      ok: false,
+      reason: "kanon_rev_as_of",
+    });
+  });
+
   it("F7: a newer head older than the lag limit is kanon_rev_rpc, and no other result is retried", async () => {
     const old = new LaggingReader(
       [
@@ -1203,6 +1236,17 @@ describe("holder sync head lag (F32)", () => {
     };
     return r;
   }
+
+  it("reads the registry state and the chunk at the head, on the url that served it", async () => {
+    const head: BlockHead = { number: 42, timestamp: now, endpoint: 1 };
+    const r = reader(now);
+    r.getLatestBlock = async () => head;
+    const state = vi.spyOn(r, "getRevocationRegistryState");
+    const chunk = vi.spyOn(r, "getRevocationChunk");
+    await syncCredential(r, poseidon, { credDefId: CRED_DEF_ID, leafIndex: 5, leaf }, { nowSeconds: () => now });
+    expect(state).toHaveBeenCalledWith(CRED_DEF_ID, head);
+    expect(chunk).toHaveBeenCalledWith(CRED_DEF_ID, 0, head);
+  });
 
   it("refuses a head older than MAX_HEAD_LAG_SECONDS before reading any state, and accepts one inside it", async () => {
     const day = reader(now - 86_400);

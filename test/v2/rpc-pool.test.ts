@@ -139,6 +139,7 @@ class MockNode {
     if (to === REVOCATION) {
       const f = revocationIface.parseTransaction({ data: tx.data });
       if (f?.name === "verifyNonRevocation") return revocationIface.encodeFunctionResult("verifyNonRevocation", [0]);
+      if (f?.name === "registryOf") return revocationIface.encodeFunctionResult("registryOf", [[true, 2, 0, 0, 0, 0, 0, 0]]);
     }
     throw new Error(`unexpected eth_call to ${to}`);
   }
@@ -523,8 +524,13 @@ describe("reads pinned to a head (F5, CLIENT-SPEC VER-001 rule 2)", () => {
     expect(head.endpoint).toBe(0);
     expect(await client.verifyNonRevocation(CRED_DEF_ID, proof, head)).toBe("OK");
     expect(a.ethCalls.find((c) => c.to.toLowerCase() === REVOCATION)?.blockTag).toBe(toQuantity(head.number));
+    a.ethCalls.length = 0;
+    expect(await client.getRevocationRegistryState(CRED_DEF_ID, head)).toMatchObject({ exists: true, circuit: 2 });
+    expect(a.ethCalls.find((c) => c.to.toLowerCase() === REVOCATION)?.blockTag).toBe(toQuantity(head.number));
     a.dropNext = 1_000;
     await expect(client.verifyNonRevocation(CRED_DEF_ID, proof, head)).rejects.toMatchObject({ code: "rpcUnavailable" });
+    await expect(client.getRevocationRegistryState(CRED_DEF_ID, head)).rejects.toMatchObject({ code: "rpcUnavailable" });
+    await expect(client.getRevocationChunk(CRED_DEF_ID, 0, head)).rejects.toMatchObject({ code: "rpcUnavailable" });
     await expect(client.getRevocationOf(CRED_DEF_ID, head)).rejects.toMatchObject({ code: "rpcUnavailable" });
     expect(await client.getCredDefAuthorization(CRED_DEF_ID, head)).toMatchObject({ error: "internalError" });
     expect(b.hits).toBe(0);

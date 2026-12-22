@@ -59,8 +59,8 @@ export interface RevocationRegistryState {
 export interface KanonHolderReader {
   getLatestBlock(): Promise<BlockHead>;
   findLeafInserted(credDefId: string, fromBlock: number, toBlock: number): Promise<LeafInsertedLog[]>;
-  getRevocationRegistryState(credDefId: string, blockTag?: number): Promise<RevocationRegistryState>;
-  getRevocationChunk(credDefId: string, chunkIndex: number, blockTag?: number): Promise<RevocationChunk>;
+  getRevocationRegistryState(credDefId: string, at?: ReadAt): Promise<RevocationRegistryState>;
+  getRevocationChunk(credDefId: string, chunkIndex: number, at?: ReadAt): Promise<RevocationChunk>;
 }
 
 export interface HolderSecret {
@@ -164,10 +164,9 @@ export async function syncCredential(
   if (lag > maxLag) {
     throw new KanonRevocationError("staleHead", `rpc head ${head.number} is ${lag} s old, limit ${maxLag} s, the Kanon RPC is behind`);
   }
-  const blockNumber = head.number;
   const [state, chunk] = await Promise.all([
-    reader.getRevocationRegistryState(args.credDefId, blockNumber),
-    reader.getRevocationChunk(args.credDefId, chunkIndexOf(args.leafIndex), blockNumber),
+    reader.getRevocationRegistryState(args.credDefId, head),
+    reader.getRevocationChunk(args.credDefId, chunkIndexOf(args.leafIndex), head),
   ]);
   if (!state.exists) throw new KanonRevocationError("noRegistry", `no revocation registry for ${args.credDefId}`);
   if (state.root !== chunk.root || state.revEpoch !== chunk.revEpoch) {
@@ -181,7 +180,7 @@ export async function syncCredential(
   const path = verifiedPath(poseidon, args.leafIndex, chunk);
   const dates = entryDates(chunk.times[slot]);
   return {
-    blockNumber,
+    blockNumber: head.number,
     blockTimestamp: head.timestamp,
     root: chunk.root,
     revEpoch: chunk.revEpoch,

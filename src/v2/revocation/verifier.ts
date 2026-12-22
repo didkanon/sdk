@@ -274,13 +274,11 @@ export async function verifyNonRevocationPresentation(
     const tagSalt = BigInt(wire.tagSalt);
 
     const first = checks[0]?.credDefId ?? revoked[0];
-    const readHead = async (): Promise<BlockHead> => rpc(first, () => reader.getLatestBlock());
     const requireFresh = (h: BlockHead): void => {
       const stale = headLagFailure(h, maxLag, now);
       if (stale !== undefined) fail("kanon_rev_rpc", first, stale);
     };
-    let current: BlockHead = head;
-    requireFresh(current);
+    requireFresh(head);
     let nonce: bigint;
     try {
       nonce = parseDecimal(String(proofRequest.nonce), "proof request nonce");
@@ -310,7 +308,7 @@ export async function verifyNonRevocationPresentation(
       }
       return null;
     };
-    let stale = await staleAt(current);
+    let stale = await staleAt(head);
     // The holder may have synced on a node a few blocks ahead of ours, after an insert ours has not seen yet. The
     // contract still decides at a real, fresh and newer block, so this cannot widen the revoke window.
     const { authorizeAt } = options;
@@ -318,21 +316,21 @@ export async function verifyNonRevocationPresentation(
     const deadline = Date.now() + retryMs;
     while (stale !== null && Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, Math.min(STALE_RETRY_POLL_MS, Math.max(0, deadline - Date.now()))));
-      const next = await readHead();
-      if (next.number <= current.number) continue;
+      const next = await reader.getLatestBlock().catch(() => null);
+      if (next === null || next.number <= head.number) continue;
       requireFresh(next);
       const retried = stale.credDefId;
-      current = next;
-      stale = await staleAt(current);
+      stale = await staleAt(next);
       if (stale === null && authorizeAt !== undefined) {
         let failures: string[];
         try {
-          failures = await authorizeAt(current);
+          failures = await authorizeAt(next);
         } catch (e) {
           failures = [e instanceof Error ? e.message : String(e)];
         }
-        if (failures.length > 0) fail("ver001", retried, `VER-001 failed at block ${current.number}: ${failures.join("; ")}`);
+        if (failures.length > 0) fail("ver001", retried, `VER-001 failed at block ${next.number}: ${failures.join("; ")}`);
       }
+      break;
     }
     if (stale !== null) fail(stale.reason, stale.credDefId, stale.message);
     if (revoked.length > 0) fail("kanon_revoked", revoked[0], `the holder shared a revoked credential: ${revoked.join(", ")}`);

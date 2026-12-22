@@ -1073,13 +1073,16 @@ export class KanonV2Client {
     }
   }
 
-  async getRevocationRegistryState(credDefId: string, blockTag?: number): Promise<RevocationRegistryState> {
-    return this.readRevocation(credDefId, async (r, k) =>
-      toRegistryState((await r.registryOf(k.org, k.credDef, { blockTag })) as Result),
+  async getRevocationRegistryState(credDefId: string, at?: ReadAt): Promise<RevocationRegistryState> {
+    return this.readRevocation(
+      credDefId,
+      async (r, k) => toRegistryState((await r.registryOf(k.org, k.credDef, { blockTag: blockTagOf(at) })) as Result),
+      at,
     );
   }
 
-  async getRevocationChunk(credDefId: string, chunkIndex: number, blockTag?: number): Promise<RevocationChunk> {
+  async getRevocationChunk(credDefId: string, chunkIndex: number, at?: ReadAt): Promise<RevocationChunk> {
+    const blockTag = blockTagOf(at);
     return this.readRevocation(credDefId, async (r, k) => {
       const [leaves, times, upperSiblings, root, revEpoch, nextIndex] = (await r.chunk(k.org, k.credDef, chunkIndex, { blockTag })) as Result;
       return {
@@ -1091,7 +1094,7 @@ export class KanonV2Client {
         revEpoch: num(revEpoch),
         nextIndex: num(nextIndex),
       };
-    });
+    }, at);
   }
 
   /** Issuer side only. A wallet reads the whole chunk, because this shows the rpc the exact index. */

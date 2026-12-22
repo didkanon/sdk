@@ -118,11 +118,13 @@
     ".npmvc"
   ],
   "scripts": {
+    "prebuild": "node scripts/check-contracts.mjs",
     "build": "tsup",
     "clean": "rimraf ./dist",
     "test": "vitest run",
     "sync:v2-abis": "node scripts/sync-v2-abis.mjs",
     "setup:v2-local": "node --experimental-strip-types test/v2/setup-local.ts",
+    "pretypecheck": "node scripts/check-contracts.mjs",
     "typecheck": "tsc --noEmit",
     "prepublishOnly": "npm run build",
     "prepack": "npmvc attest --registry https://npmvc.com"
