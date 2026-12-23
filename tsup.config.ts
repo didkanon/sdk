@@ -10,6 +10,7 @@ export default defineConfig({
     "orchestrator/index": "src/orchestrator/index.ts",
     "anoncreds/index": "src/anoncreds/index.ts",
     "zk/index": "src/zk/index.ts",
+    "v2/index": "src/v2/index.ts",
   },
   format: ["esm", "cjs"],
   dts: true,
