@@ -190,6 +190,72 @@ describe("DID document", () => {
     ]);
   });
 
+  it("shows alsoKnownAs in stored order and leaves it out when the list is empty", () => {
+    const uris = ["did:web:school.example", "https://school.example/"];
+    expect(buildDidDocument(DID, chain, uris).alsoKnownAs).toEqual(uris);
+    expect(buildDidDocument(DID, chain, [])).not.toHaveProperty("alsoKnownAs");
+    expect(buildDidDocument(DID, chain)).not.toHaveProperty("alsoKnownAs");
+  });
+
+  const endpointOf = (serviceEndpoint: string): string =>
+    buildChainDidDocument({ keys: [], services: [{ fragment: "svc", type: "T", serviceEndpoint }] }).services[0].endpoint;
+
+  it.each([
+    "https://agent.example/didcomm",
+    "https://user@agent.example:8443/a/b;c=1?x=1&y=%20#frag",
+    "ws://127.0.0.1:3001",
+    "http://[2001:db8::1]:80/",
+    "did:web:school.example%3A3000:org",
+    "did:kanon:wyedu:org:17c4485e-033f-42db-8a1d-2c8934f1b07d#didcomm",
+    "didcomm:transport/queue",
+    "urn:uuid:17c4485e-033f-42db-8a1d-2c8934f1b07d",
+    "mailto:office@school.example",
+    "file:///etc/hosts",
+    "https:///a.example",
+    "https://a.example:/",
+    "https://a.example:65535/",
+    "https://1.2.3.4./",
+    "https://0x7f.1/",
+    "https://[::ffff:1.2.3.4]/",
+    "https://1.2.3.4.example/",
+  ])("stores the service endpoint %s unchanged", (uri) => {
+    expect(endpointOf(uri)).toBe(uri);
+  });
+
+  it.each([
+    "",
+    "not a uri",
+    "agent.example/didcomm",
+    "//agent.example",
+    "/didcomm",
+    "#didcomm",
+    "https://",
+    "https://agent.example/a b",
+    " https://agent.example",
+    "https://agent.example\n",
+    "https://agent.example/%zz",
+    "https://agent.example/#a#b",
+    "https://agent.example/<x>",
+    "https://agent.example\\didcomm",
+    "https://schöol.example",
+    "https://[::::]/",
+    "https://agent.example:99999",
+    "1http://agent.example",
+    "https://a:99999/",
+    "https://:80/",
+    "wss://user@/",
+    "https:?a",
+    "https://[1.2]/",
+    "https://256.1.1.1/",
+    "https://1.2.3.999/",
+    "https://1.2.3.4.5/",
+    "https://a.1/",
+    "https://a%2Fb/",
+  ])("refuses the service endpoint %j", (uri) => {
+    expect(() => endpointOf(uri)).toThrow(KanonConversionError);
+    expect(() => endpointOf(uri)).toThrow(/^service svc serviceEndpoint must be an absolute URI/);
+  });
+
   it("rejects a bad fragment", () => {
     expect(() =>
       buildChainDidDocument({ keys: [{ fragment: "bad frag", type: "Ed25519VerificationKey2020", publicKey: ed }] }),

@@ -46,6 +46,7 @@ import {
   isZeroBytes16,
   isoFromSeconds,
   orgDidFromBytes16,
+  requireAbsoluteUri,
   schemaFromChain,
   schemaKindName,
   statusName,
@@ -177,7 +178,7 @@ export interface DidDocumentMetadata {
   deactivated: boolean;
   created: string;
   updated: string;
-  /** `versionOf`: 1 after registerDid, one more per updateDid. */
+  /** `versionOf`: 1 after registerDid, one more per updateDid or setAlsoKnownAs. */
   versionId?: string;
   kanon: { vdr: string; vdrActive: boolean; didStatus: KanonStatus; orgStatus: KanonStatus };
 }
@@ -358,6 +359,12 @@ function isNodeCallError(e: unknown): boolean {
   if (o?.code !== "CALL_EXCEPTION" || o.action !== "call" || o.data != null || findRevertData(e) !== undefined) return false;
   const node = o.info?.error;
   return node != null && !/revert/i.test(typeof node.message === "string" ? node.message : "");
+}
+
+/** What a registry from before `alsoKnownAsOf` answers. The getter itself never reverts, and any other failure has other data or none. */
+function isEmptyRevert(e: unknown): boolean {
+  const o = e as { code?: unknown; data?: unknown } | null;
+  return o?.code === "CALL_EXCEPTION" && o.data === "0x";
 }
 
 function rpcFailureMessage(e: unknown): string {
@@ -756,16 +763,21 @@ export class KanonV2Client {
     try {
       return await this.pool.run(async (p) => {
         const dids = await this.registry(parsed.vdr, "didRegistry", p);
-        const [record, state, [version], vdrActive] = await Promise.all([
-          dids.getDid(orgId) as Promise<Result>,
-          dids.stateOf(orgId) as Promise<Result>,
-          dids.versionOf(orgId) as Promise<Result>,
-          this.resolver(p).isActive(parsed.vdr) as Promise<boolean>,
+        const at = { blockTag: await p.getBlockNumber() };
+        const [record, state, [version], alsoKnownAs, vdrActive] = await Promise.all([
+          dids.getDid(orgId, at) as Promise<Result>,
+          dids.stateOf(orgId, at) as Promise<Result>,
+          dids.versionOf(orgId, at) as Promise<Result>,
+          (dids.alsoKnownAsOf(orgId, at) as Promise<Result>).then(strings, (e: unknown): string[] => {
+            if (isEmptyRevert(e)) return [];
+            throw e;
+          }),
+          this.resolver(p).isActive(parsed.vdr, at) as Promise<boolean>,
         ]);
         const rec = toChainDidRecord(record);
         const didStatus = statusName(rec.status);
         return {
-          didDocument: buildDidDocument(did, rec.doc),
+          didDocument: buildDidDocument(did, rec.doc, alsoKnownAs),
           didDocumentMetadata: {
             deactivated: didStatus === "ARCHIVED" || didStatus === "REVOKED",
             created: isoFromSeconds(rec.createdAt),
@@ -1312,6 +1324,14 @@ export class KanonV2Client {
   async updateDid(orgUuid: string, doc: DidDocumentInput): Promise<WriteResult & { did: string }> {
     const did = buildOrgDid(this.config.vdr, orgUuid);
     const receipt = await this.send("didRegistry", "updateDid", [uuidToBytes16(orgUuid), buildChainDidDocument(doc)]);
+    return { did, txHash: receipt.hash };
+  }
+
+  /** Replaces the whole list, and an empty one clears it. Same rules as updateDid. A link counts only when the other DID document names this DID too. */
+  async setAlsoKnownAs(orgUuid: string, uris: string[]): Promise<WriteResult & { did: string }> {
+    const did = buildOrgDid(this.config.vdr, orgUuid);
+    const checked = uris.map((uri, i) => requireAbsoluteUri(uri, `alsoKnownAs[${i}]`));
+    const receipt = await this.send("didRegistry", "setAlsoKnownAs", [uuidToBytes16(orgUuid), checked]);
     return { did, txHash: receipt.hash };
   }
 

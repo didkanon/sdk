@@ -1,11 +1,11 @@
-# @ajna-inc/kanon-sdk
+# @veridid/kanon-sdk
 
 TypeScript SDK for the **Kanon AnonCreds VDR** — a W3C-compliant decentralised identity protocol that runs on any EVM-compatible chain.
 
-If you're building a Credo agent, install `@ajna-inc/kanon` instead — it depends on this SDK and wires it into Credo for you. The SDK alone is for back-end issuer services, custom verifiers, or low-level contract interactions.
+If you're building a Credo agent, install `@veridid/kanon` instead — it depends on this SDK and wires it into Credo for you. The SDK alone is for back-end issuer services, custom verifiers, or low-level contract interactions.
 
 ```bash
-npm install @ajna-inc/kanon-sdk ethers
+npm install @veridid/kanon-sdk ethers
 ```
 
 `ethers` v6 is a peer dependency. `snarkjs` and `circomlibjs` are optional — only required if you use the Mode B (Kanon ZK) prover.
@@ -14,7 +14,7 @@ npm install @ajna-inc/kanon-sdk ethers
 
 | Subpath | Purpose |
 |---|---|
-| `@ajna-inc/kanon-sdk` | Convenience top-level re-exports (KanonClient, IssuerService, VerifierService, HolderWallet, kanonCredIdHash) |
+| `@veridid/kanon-sdk` | Convenience top-level re-exports (KanonClient, IssuerService, VerifierService, HolderWallet, kanonCredIdHash) |
 | `kanon/core` | Types, deployment loader, contract handles, Merkle tree, tier constants |
 | `kanon/issuer` | EdDSA-BabyJubjub keys, IssuerService (mint, revoke, batchUpdate) |
 | `kanon/holder` | HolderWallet + IHolderStorage + InMemoryHolderStorage |
@@ -25,7 +25,7 @@ npm install @ajna-inc/kanon-sdk ethers
 
 ## Mode A vs Mode B
 
-- **Mode A (default).** Use the `anoncreds` subpath plus `core` ABIs. No SNARK math required. This is what `@ajna-inc/kanon` (Credo plugin) uses to add on-chain revocation status to standard AnonCreds.
+- **Mode A (default).** Use the `anoncreds` subpath plus `core` ABIs. No SNARK math required. This is what `@veridid/kanon` (Credo plugin) uses to add on-chain revocation status to standard AnonCreds.
 - **Mode B (optional).** Use the `zk` subpath. Generates Groth16 proofs against the Poseidon Merkle tree for unlinkable presentations.
 
 ## Build
@@ -44,10 +44,10 @@ Apache-2.0. See `LICENSE`.
 
 ## v2 client
 
-`@ajna-inc/kanon-sdk/v2` talks to the Kanon v2 contracts (one Besu chain, many VDRs). It follows `contracts/docs/v2/CLIENT-SPEC.md`.
+`@veridid/kanon-sdk/v2` talks to the Kanon v2 contracts (one Besu chain, many VDRs). It follows `contracts/docs/v2/CLIENT-SPEC.md`.
 
 ```ts
-import { KanonV2Client, isKanonReadError } from "@ajna-inc/kanon-sdk/v2";
+import { KanonV2Client, isKanonReadError } from "@veridid/kanon-sdk/v2";
 
 const client = await KanonV2Client.connect({
   chainId: 1947,
@@ -71,7 +71,11 @@ Every call tries `rpcUrls` in order. A url that had a network error, or whose he
 
 `listGovernedSchemas(fromBlock, toBlock)` is the governed schema list VDR governance publishes for verifiers (GOV-017, VER-009). It pages `SchemaRegistered` events of the governance org, like `findLeafInserted`, and returns the schemas that are `APPROVED` or `ARCHIVED` on chain now, each with its `status`. Verifiers accept both, since an `ARCHIVED` schema stays trusted for credentials already issued (VER-001). Issuers pick only `APPROVED` ones for new cred defs, because the contract refuses a cred def on any other schema status.
 
-DIDs start `PENDING` and VDR governance approves them (`setDidStatus`). There is no `deactivateDid`, only governance changes DID status. `registerDid` returns the status the DID landed in.
+DIDs start `PENDING` and VDR governance approves them (`setDidStatus`). There is no `deactivateDid`, only governance changes DID status. `registerDid` returns the status the DID landed in. `registerDid` and `updateDid` refuse a `serviceEndpoint` that is not an absolute RFC 3986 URI with `KanonConversionError`, before anything is sent.
+
+`setAlsoKnownAs(orgUuid, uris)` replaces the org's `alsoKnownAs` list, and `[]` clears it. The rules are the same as `updateDid`, and each call is a new document version (`versionId`). `updateDid` keeps the list. Entries must be absolute RFC 3986 URIs (`KanonConversionError`), and the contract allows at most 16 distinct ones of up to 512 bytes. `resolveDid` reads everything at one block and shows the list as `alsoKnownAs`, left out when it is empty. Treat a `did:web` and a `did:kanon` as the same organization only when you resolved both and each document names the other. The SDK does not check that for you.
+
+A DID registry from before `alsoKnownAsOf` still resolves, with no `alsoKnownAs`. The SDK sees it only by a revert with empty data (`0x`), because the new getter never reverts. A timeout, any other node error or a revert with data or with none reported stays `internalError`. `setAlsoKnownAs` reverts there.
 
 ### Revocation (KNR-2)
 

@@ -1,5 +1,5 @@
 /**
- * @ajna-inc/kanon-sdk
+ * @veridid/kanon-sdk
  *
  * Single-package TypeScript SDK for the kanon SSI protocol.
  *
