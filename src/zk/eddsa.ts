@@ -94,7 +94,7 @@ export const KANON_ZK_LEAF_TAG: Felt = 1n
  * Inputs are field elements (BN254 scalar field, < 2^254). Callers
  * holding raw byte-strings (e.g. AnonCreds credDef URIs) must first encode
  * to a felt via the protocol's canonical hash — see the schema helpers in
- * `@ajna-inc/kanon-sdk/anoncreds`.
+ * `@veridid/kanon-sdk/anoncreds`.
  *
  * The `attributes` array length must match the compiled circuit
  * (16 in the current build).

@@ -2,7 +2,7 @@ export * from "./poseidonTree";
 export * from "./issuer";
 export * from "./prover";
 // BabyJubjub EdDSA primitives that the non_revocation.circom circuit verifies.
-// Both plugins consume these via `@ajna-inc/kanon-sdk/zk` so the SDK is the
+// Both plugins consume these via `@veridid/kanon-sdk/zk` so the SDK is the
 // single source of truth for sig encoding / leaf hashing.
 export {
   type Felt,

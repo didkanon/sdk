@@ -1,11 +1,11 @@
-# @ajna-inc/kanon-sdk
+# @veridid/kanon-sdk
 
 TypeScript SDK for the **Kanon AnonCreds VDR** — a W3C-compliant decentralised identity protocol that runs on any EVM-compatible chain.
 
-If you're building a Credo agent, install `@ajna-inc/kanon` instead — it depends on this SDK and wires it into Credo for you. The SDK alone is for back-end issuer services, custom verifiers, or low-level contract interactions.
+If you're building a Credo agent, install `@veridid/kanon` instead — it depends on this SDK and wires it into Credo for you. The SDK alone is for back-end issuer services, custom verifiers, or low-level contract interactions.
 
 ```bash
-npm install @ajna-inc/kanon-sdk ethers
+npm install @veridid/kanon-sdk ethers
 ```
 
 `ethers` v6 is a peer dependency. `snarkjs` and `circomlibjs` are optional — only required if you use the Mode B (Kanon ZK) prover.
@@ -14,7 +14,7 @@ npm install @ajna-inc/kanon-sdk ethers
 
 | Subpath | Purpose |
 |---|---|
-| `@ajna-inc/kanon-sdk` | Convenience top-level re-exports (KanonClient, IssuerService, VerifierService, HolderWallet, kanonCredIdHash) |
+| `@veridid/kanon-sdk` | Convenience top-level re-exports (KanonClient, IssuerService, VerifierService, HolderWallet, kanonCredIdHash) |
 | `kanon/core` | Types, deployment loader, contract handles, Merkle tree, tier constants |
 | `kanon/issuer` | EdDSA-BabyJubjub keys, IssuerService (mint, revoke, batchUpdate) |
 | `kanon/holder` | HolderWallet + IHolderStorage + InMemoryHolderStorage |
@@ -25,7 +25,7 @@ npm install @ajna-inc/kanon-sdk ethers
 
 ## Mode A vs Mode B
 
-- **Mode A (default).** Use the `anoncreds` subpath plus `core` ABIs. No SNARK math required. This is what `@ajna-inc/kanon` (Credo plugin) uses to add on-chain revocation status to standard AnonCreds.
+- **Mode A (default).** Use the `anoncreds` subpath plus `core` ABIs. No SNARK math required. This is what `@veridid/kanon` (Credo plugin) uses to add on-chain revocation status to standard AnonCreds.
 - **Mode B (optional).** Use the `zk` subpath. Generates Groth16 proofs against the Poseidon Merkle tree for unlinkable presentations.
 
 ## Build
@@ -44,10 +44,10 @@ Apache-2.0. See `LICENSE`.
 
 ## v2 client
 
-`@ajna-inc/kanon-sdk/v2` talks to the Kanon v2 contracts (one Besu chain, many VDRs). It follows `contracts/docs/v2/CLIENT-SPEC.md`.
+`@veridid/kanon-sdk/v2` talks to the Kanon v2 contracts (one Besu chain, many VDRs). It follows `contracts/docs/v2/CLIENT-SPEC.md`.
 
 ```ts
-import { KanonV2Client, isKanonReadError } from "@ajna-inc/kanon-sdk/v2";
+import { KanonV2Client, isKanonReadError } from "@veridid/kanon-sdk/v2";
 
 const client = await KanonV2Client.connect({
   chainId: 1947,
