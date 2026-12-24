@@ -71,7 +71,11 @@ Every call tries `rpcUrls` in order. A url that had a network error, or whose he
 
 `listGovernedSchemas(fromBlock, toBlock)` is the governed schema list VDR governance publishes for verifiers (GOV-017, VER-009). It pages `SchemaRegistered` events of the governance org, like `findLeafInserted`, and returns the schemas that are `APPROVED` or `ARCHIVED` on chain now, each with its `status`. Verifiers accept both, since an `ARCHIVED` schema stays trusted for credentials already issued (VER-001). Issuers pick only `APPROVED` ones for new cred defs, because the contract refuses a cred def on any other schema status.
 
-DIDs start `PENDING` and VDR governance approves them (`setDidStatus`). There is no `deactivateDid`, only governance changes DID status. `registerDid` returns the status the DID landed in.
+DIDs start `PENDING` and VDR governance approves them (`setDidStatus`). There is no `deactivateDid`, only governance changes DID status. `registerDid` returns the status the DID landed in. `registerDid` and `updateDid` refuse a `serviceEndpoint` that is not an absolute RFC 3986 URI with `KanonConversionError`, before anything is sent.
+
+`setAlsoKnownAs(orgUuid, uris)` replaces the org's `alsoKnownAs` list, and `[]` clears it. The rules are the same as `updateDid`, and each call is a new document version (`versionId`). `updateDid` keeps the list. Entries must be absolute RFC 3986 URIs (`KanonConversionError`), and the contract allows at most 16 distinct ones of up to 512 bytes. `resolveDid` reads everything at one block and shows the list as `alsoKnownAs`, left out when it is empty. Treat a `did:web` and a `did:kanon` as the same organization only when you resolved both and each document names the other. The SDK does not check that for you.
+
+A DID registry from before `alsoKnownAsOf` still resolves, with no `alsoKnownAs`. The SDK sees it only by a revert with empty data (`0x`), because the new getter never reverts. A timeout, any other node error or a revert with data or with none reported stays `internalError`. `setAlsoKnownAs` reverts there.
 
 ### Revocation (KNR-2)
 

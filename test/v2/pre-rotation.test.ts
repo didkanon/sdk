@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   type DidResolution,
+  KanonConversionError,
   KANON_V2_ABIS,
   type KanonReadResult,
   KanonV2Client,
@@ -63,6 +64,7 @@ const INFO = `0x${"99".repeat(20)}`;
 const ORGS = `0x${"0e".repeat(20)}`;
 const DIDS = `0x${"0d".repeat(20)}`;
 const UNUSED = `0x${"0f".repeat(20)}`;
+const HEAD = 4_242;
 const SIGNER = new Wallet(`0x${"44".repeat(32)}`);
 const ORG_IFACE = new Interface(KANON_V2_ABIS.orgRegistry);
 const CONTRACTS = new Map([
@@ -75,7 +77,7 @@ const CONTRACTS = new Map([
 interface NodeError {
   code: number;
   message: string;
-  data?: string;
+  data?: unknown;
 }
 
 const revert = (data: string): NodeError => ({ code: 3, message: "execution reverted", data });
@@ -90,12 +92,14 @@ function mockNode(answers: Record<string, unknown[] | NodeError> = {}, estimateE
     getDid: [{ doc, status: 2, createdAt: 1_700_000_000, updatedAt: 1_700_000_100 }],
     stateOf: [2, 2],
     versionOf: [3, 41],
+    alsoKnownAsOf: [[]],
     nextAdminDigestOf: [ZeroHash],
     ...answers,
   };
   const called: string[] = [];
   const answer = ({ id, method, params }: JsonRpcPayload): JsonRpcResult | JsonRpcError => {
     if (method === "eth_chainId") return { id, result: toQuantity(31337) };
+    if (method === "eth_blockNumber") return { id, result: toQuantity(HEAD) };
     if (method === "eth_getTransactionCount") return { id, result: "0x0" };
     if (method === "eth_estimateGas" && estimateError !== undefined) return { id, error: estimateError };
     if (method !== "eth_call") return { id, error: { code: -32601, message: `${method} is not mocked` } };
@@ -143,6 +147,75 @@ describe("pre-rotation release against a mocked node", () => {
     const resolved = ok(await (await connect()).resolveDid(did));
     expect(resolved.didDocumentMetadata).not.toHaveProperty("versionId");
     expect(resolved.didDocumentMetadata.kanon).toEqual({ vdr: VDR, vdrActive: true, didStatus: "APPROVED", orgStatus: "APPROVED" });
+  });
+
+  const sentRequests = (): JsonRpcPayload[] => vi.mocked(JsonRpcProvider.prototype._send).mock.calls.flatMap(([payload]) => [payload].flat());
+
+  it("reads the record, the version, the states and alsoKnownAs at one block", async () => {
+    mockNode({ alsoKnownAsOf: [["did:web:school.example"]] });
+    const resolved = ok(await (await connect()).resolveDid(did));
+    expect(resolved.didDocument.alsoKnownAs).toEqual(["did:web:school.example"]);
+    const tags = Object.fromEntries(
+      sentRequests()
+        .filter((p) => p.method === "eth_call")
+        .map((p) => {
+          const [{ to, data }, tag] = p.params as [{ to: string; data: string }, string];
+          return [CONTRACTS.get(to.toLowerCase())?.parseTransaction({ data })?.name, tag];
+        }),
+    );
+    const head = toQuantity(HEAD);
+    expect(tags).toMatchObject({ getDid: head, stateOf: head, versionOf: head, alsoKnownAsOf: head, isActive: head });
+  });
+
+  it("leaves alsoKnownAs out when the list is empty", async () => {
+    mockNode();
+    expect(ok(await (await connect()).resolveDid(did)).didDocument).not.toHaveProperty("alsoKnownAs");
+  });
+
+  it.each([
+    ["Besu", { code: 3, message: "Execution reverted", data: "0x" }],
+    ["anvil", { code: 3, message: "execution reverted", data: "0x" }],
+    ["hardhat", { code: -32603, message: "Error: Transaction reverted without a reason string", data: { message: "Error: Transaction reverted without a reason string", data: "0x" } }],
+  ])("resolves on a registry from before alsoKnownAsOf (empty revert from %s)", async (_node, error) => {
+    mockNode({ alsoKnownAsOf: error });
+    const resolved = ok(await (await connect()).resolveDid(did));
+    expect(resolved.didDocument).not.toHaveProperty("alsoKnownAs");
+    expect(resolved.didDocumentMetadata.versionId).toBe("3");
+  });
+
+  it.each([
+    ["a revert with data", revert(ORG_IFACE.encodeErrorResult("ZeroDigest", []))],
+    ["a revert whose data the node left out", { code: -32000, message: "execution reverted" }],
+    ["out of gas", { code: -32000, message: "Transaction processing could not be completed due to an exception (Out of gas)" }],
+    ["a node error", { code: -32603, message: "Internal error" }],
+    ["a rate limit", { code: -32005, message: "limit exceeded" }],
+  ])("fails with internalError when alsoKnownAsOf answers %s", async (_name, error) => {
+    mockNode({ alsoKnownAsOf: error });
+    expect(await (await connect()).resolveDid(did)).toMatchObject({ error: "internalError" });
+  });
+
+  it("still fails when getDid itself reverts with empty data", async () => {
+    mockNode({ getDid: revert("0x"), alsoKnownAsOf: revert("0x") });
+    expect(await (await connect()).resolveDid(did)).toMatchObject({ error: "internalError" });
+  });
+
+  it("setAlsoKnownAs sends the org id and the full list", async () => {
+    const uris = ["did:web:school.example", "https://school.example/"];
+    const iface = new Interface(KANON_V2_ABIS.didRegistry);
+    mockNode({}, revert(iface.encodeErrorResult("DuplicateAlsoKnownAs", [uris[0]])));
+    const err = await (await connect()).setAlsoKnownAs(ORG, uris).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: "duplicateAlsoKnownAs", args: [uris[0]] });
+    const data = iface.encodeFunctionData("setAlsoKnownAs", [uuidToBytes16(ORG), uris]);
+    expect(sentRequests().find((p) => p.method === "eth_estimateGas")?.params).toEqual([expect.objectContaining({ data })]);
+  });
+
+  it("setAlsoKnownAs refuses an entry that is not an absolute URI before any call", async () => {
+    const called = mockNode();
+    const client = await connect();
+    const err = await client.setAlsoKnownAs(ORG, ["did:web:school.example", "school.example"]).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(KanonConversionError);
+    expect((err as Error).message).toMatch(/^alsoKnownAs\[1\] must be an absolute URI/);
+    expect(called).toEqual([]);
   });
 
   it.each([

@@ -201,6 +201,28 @@ function encodePublicKey(key: DidKeyInput): string {
   }
 }
 
+const PCT = "%[0-9A-Fa-f]{2}";
+const PATH = `(?:[\\w.~!$&'()*+,;=:@/-]|${PCT})*`;
+const HOST = `(?:\\[[0-9A-Fa-f:.]+\\]|(?:[\\w.~!$&'()*+,;=-]|${PCT})*)`;
+const AUTHORITY = `(?:(?:[\\w.~!$&'()*+,;=:-]|${PCT})*@)?${HOST}(?::\\d*)?`;
+const QUERY = `(?:[\\w.~!$&'()*+,;=:@/?-]|${PCT})*`;
+const URI_RE = new RegExp(`^[A-Za-z][A-Za-z0-9+.-]*:(?://${AUTHORITY}(?:/${PATH})?|(?!//)${PATH})(?:\\?${QUERY})?(?:#${QUERY})?$`);
+
+// `new URL` alone accepts characters a URI cannot hold, and the pattern alone accepts an empty https host.
+function isAbsoluteUri(value: string): boolean {
+  try {
+    return URI_RE.test(value) && Boolean(new URL(value));
+  } catch {
+    return false;
+  }
+}
+
+/** Refuses anything but an RFC 3986 URI with a scheme (DID Core 5.1.3 and 5.4). */
+export function requireAbsoluteUri(value: string, field: string): string {
+  if (!isAbsoluteUri(value)) throw new KanonConversionError(`${field} must be an absolute URI (RFC 3986): ${value}`);
+  return value;
+}
+
 export function buildChainDidDocument(input: DidDocumentInput): ChainDidDocument {
   const rel = (name: DidRelationship): string[] => (input.relationships?.[name] ?? []).map(fragmentToBytes32);
   return {
@@ -217,7 +239,7 @@ export function buildChainDidDocument(input: DidDocumentInput): ChainDidDocument
     services: (input.services ?? []).map((s) => ({
       id: fragmentToBytes32(s.fragment),
       serviceType: s.type,
-      endpoint: s.serviceEndpoint,
+      endpoint: requireAbsoluteUri(s.serviceEndpoint, `service ${s.fragment} serviceEndpoint`),
     })),
   };
 }
@@ -240,6 +262,7 @@ export interface DidServiceEntry {
 export interface DidDocument {
   "@context": string[];
   id: string;
+  alsoKnownAs?: string[];
   controller: string;
   verificationMethod: DidVerificationMethod[];
   authentication?: string[];
@@ -273,7 +296,7 @@ function toVerificationMethod(did: string, vm: ChainVerificationMethod): DidVeri
   return out;
 }
 
-export function buildDidDocument(did: string, doc: ChainDidDocument): DidDocument {
+export function buildDidDocument(did: string, doc: ChainDidDocument, alsoKnownAs: string[] = []): DidDocument {
   const verificationMethod = doc.verificationMethods.map((vm) => toVerificationMethod(did, vm));
   const contexts = [DID_CORE_CONTEXT];
   for (const vm of verificationMethod) {
@@ -281,6 +304,7 @@ export function buildDidDocument(did: string, doc: ChainDidDocument): DidDocumen
     if (!contexts.includes(ctx)) contexts.push(ctx);
   }
   const out: DidDocument = { "@context": contexts, id: did, controller: did, verificationMethod };
+  if (alsoKnownAs.length > 0) out.alsoKnownAs = alsoKnownAs;
   for (const name of RELATIONSHIPS) {
     if (doc[name].length > 0) out[name] = doc[name].map((ref) => `${did}#${bytes32ToFragment(ref)}`);
   }

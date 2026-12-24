@@ -198,6 +198,32 @@ describe.skipIf(deploymentPath === undefined)("KanonV2Client against a local cha
     expect(isKanonReadError(invalid) && invalid.error).toBe("invalidDid");
   });
 
+  it("setAlsoKnownAs replaces and clears the list as new versions, and updateDid keeps it", async () => {
+    const adminA = await clientFor(wallets.adminA);
+    const before = ok(await reader.resolveDid(didA));
+    expect(before.didDocument).not.toHaveProperty("alsoKnownAs");
+
+    expect((await adminA.setAlsoKnownAs(orgA, ["did:web:a.example", "https://a.example/"])).did).toBe(didA);
+    const set = ok(await reader.resolveDid(didA));
+    expect(set.didDocument).toEqual({ ...before.didDocument, alsoKnownAs: ["did:web:a.example", "https://a.example/"] });
+    expect(set.didDocumentMetadata.versionId).toBe("3");
+
+    await adminA.updateDid(orgA, didDoc());
+    const rotated = ok(await reader.resolveDid(didA));
+    expect(rotated.didDocument.alsoKnownAs).toEqual(["did:web:a.example", "https://a.example/"]);
+    expect(rotated.didDocumentMetadata.versionId).toBe("4");
+
+    await expectCode(adminA.setAlsoKnownAs(orgA, ["did:web:a.example", "did:web:a.example"]), "duplicateAlsoKnownAs");
+    await expectCode(adminA.setAlsoKnownAs(orgA, Array.from({ length: 17 }, (_, i) => `did:web:a${i}.example`)), "tooManyEntries");
+    await expectCode(adminA.setAlsoKnownAs(orgA, [`did:web:${"a".repeat(505)}`]), "fieldTooLarge");
+    await expectCode((await clientFor(wallets.adminB)).setAlsoKnownAs(orgA, []), "notOrgAdmin");
+
+    await adminA.setAlsoKnownAs(orgA, []);
+    const cleared = ok(await reader.resolveDid(didA));
+    expect(cleared.didDocument).not.toHaveProperty("alsoKnownAs");
+    expect(cleared.didDocumentMetadata.versionId).toBe("5");
+  });
+
   it("changes DID status only through governance and has no org admin deactivate", async () => {
     const adminC = await clientFor(wallets.adminC);
     expect((adminC as unknown as Record<string, unknown>).deactivateDid).toBeUndefined();
@@ -206,6 +232,7 @@ describe.skipIf(deploymentPath === undefined)("KanonV2Client against a local cha
     expect(archived.didDocumentMetadata.deactivated).toBe(true);
     expect(archived.didDocumentMetadata.kanon.didStatus).toBe("ARCHIVED");
     await expectCode(adminC.updateDid(orgC, didDoc()), "didNotActive");
+    await expectCode(adminC.setAlsoKnownAs(orgC, ["did:web:c.example"]), "didNotActive");
   });
 
   it("registers a new DID as APPROVED at once when governance turns didApprovalRequired off", async () => {
